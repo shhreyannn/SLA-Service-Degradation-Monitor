@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{ service.name }} — Metrics | SRE Monitor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #080b12; --surface: #0e1320; --surface2: #141926;
+      --border: #1f2740; --accent: #3b82f6;
+      --healthy: #22c55e; --degraded: #f59e0b; --down: #ef4444;
+      --text: #e2e8f0; --muted: #64748b; --mono: 'Courier New', monospace;
+    }
+    body { background: var(--bg); color: var(--text);
+           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+           font-size: 13px; }
+
+    header { background: var(--surface); border-bottom: 1px solid var(--border);
+             padding: 0 28px; height: 52px; display: flex; align-items: center;
+             justify-content: space-between; }
+    .back-link { color: var(--muted); text-decoration: none; font-size: 12px; }
+    .back-link:hover { color: var(--text); }
+    .header-title { font-size: 14px; font-weight: 600; }
+
+    main { padding: 24px 28px; max-width: 1100px; margin: 0 auto; }
+
+    .page-header { margin-bottom: 22px; }
+    .page-title { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .page-url { font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 4px; }
+    .page-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .badge { padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .badge-HEALTHY  { background: #052e16; color: var(--healthy); }
+    .badge-DEGRADED { background: #451a03; color: var(--degraded); }
+    .badge-DOWN     { background: #450a0a; color: var(--down); }
+    .badge-UNKNOWN  { background: var(--surface2); color: var(--muted); }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+                    gap: 12px; margin-bottom: 24px; }
+    .mcard { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+             padding: 16px 18px; position: relative; overflow: hidden; }
+    .mcard::before { content:''; position:absolute; top:0;left:0;right:0; height:3px; background: var(--accent); }
+    .mcard.healthy::before { background: var(--healthy); }
+    .mcard.degraded::before { background: var(--degraded); }
+    .mcard.down::before { background: var(--down); }
+    .mcard-label { font-size: 10px; text-transform: uppercase; letter-spacing: .8px;
+                   color: var(--muted); margin-bottom: 6px; }
+    .mcard-val { font-size: 26px; font-weight: 700; }
+    .mcard-sub { font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+    .c-healthy { color: var(--healthy); }
+    .c-degraded { color: var(--degraded); }
+    .c-down { color: var(--down); }
+    .c-accent { color: var(--accent); }
+
+    .section-title { font-size: 11px; font-weight: 700; text-transform: uppercase;
+                     letter-spacing: 1.2px; color: var(--muted); margin-bottom: 12px; }
+
+    .log-table-wrap { background: var(--surface); border: 1px solid var(--border);
+                      border-radius: 10px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th { background: var(--surface2); padding: 10px 14px; text-align: left;
+               font-size: 10px; font-weight: 700; text-transform: uppercase;
+               letter-spacing: .8px; color: var(--muted); }
+    tbody tr { border-top: 1px solid var(--border); }
+    tbody tr:hover { background: rgba(59,130,246,.04); }
+    td { padding: 9px 14px; font-family: var(--mono); font-size: 12px; }
+
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+    .dot.HEALTHY  { background: var(--healthy); }
+    .dot.DEGRADED { background: var(--degraded); }
+    .dot.DOWN     { background: var(--down); }
+
+    .sla-info { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+                padding: 18px; margin-bottom: 24px; }
+    .sla-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+    .sla-row-item { display: flex; justify-content: space-between; padding: 6px 0;
+                    border-bottom: 1px solid var(--border); font-size: 12px; }
+    .sla-row-item:last-child { border-bottom: none; }
+    .sla-key { color: var(--muted); }
+  </style>
+</head>
+<body>
+<header>
+  <a class="back-link" href="/dashboard">← Back to Dashboard</a>
+  <span class="header-title">Service Metrics</span>
+  <span></span>
+</header>
+<main>
+
+  <div class="page-header">
+    <div class="page-title">
+      {{ service.name }}
+      <span class="badge badge-{{ latest.classification or 'UNKNOWN' }}">
+        {{ latest.classification or 'PENDING' }}
+      </span>
+    </div>
+    <div class="page-url">{{ service.url }}</div>
+    <div class="page-meta">SLA threshold: {{ service.sla_threshold_ms }}ms &nbsp;·&nbsp; Monitoring since {{ service.created_at[:10] }}</div>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="metrics-grid">
+
+    <div class="mcard {% if m.uptime_pct is not none %}{% if m.uptime_pct >= 99 %}healthy{% elif m.uptime_pct >= 95 %}degraded{% else %}down{% endif %}{% endif %}">
+      <div class="mcard-label">Uptime (24h)</div>
+      <div class="mcard-val {% if m.uptime_pct is not none %}{% if m.uptime_pct >= 99 %}c-healthy{% elif m.uptime_pct >= 95 %}c-degraded{% else %}c-down{% endif %}{% endif %}">
+        {% if m.uptime_pct is not none %}{{ "%.3f"|format(m.uptime_pct) }}%{% else %}—{% endif %}
+      </div>
+      <div class="mcard-sub">{{ m.total_checks }} total checks</div>
+    </div>
+
+    <div class="mcard {% if m.sla_compliance_pct is not none %}{% if m.sla_compliance_pct >= 99 %}healthy{% elif m.sla_compliance_pct >= 90 %}degraded{% else %}down{% endif %}{% endif %}">
+      <div class="mcard-label">SLA Compliance</div>
+      <div class="mcard-val {% if m.sla_compliance_pct is not none %}{% if m.sla_compliance_pct >= 99 %}c-healthy{% elif m.sla_compliance_pct >= 90 %}c-degraded{% else %}c-down{% endif %}{% endif %}">
+        {% if m.sla_compliance_pct is not none %}{{ "%.2f"|format(m.sla_compliance_pct) }}%{% else %}—{% endif %}
+      </div>
+      <div class="mcard-sub">{{ m.healthy_checks }} healthy checks</div>
+    </div>
+
+    <div class="mcard">
+      <div class="mcard-label">Avg Response Time</div>
+      <div class="mcard-val {% if m.avg_response_time_ms <= service.sla_threshold_ms %}c-healthy{% elif m.avg_response_time_ms <= service.sla_threshold_ms * 1.5 %}c-degraded{% else %}c-down{% endif %}">
+        {{ m.avg_response_time_ms }}ms
+      </div>
+      <div class="mcard-sub">SLA: {{ service.sla_threshold_ms }}ms</div>
+    </div>
+
+    <div class="mcard">
+      <div class="mcard-label">Min / Max RT</div>
+      <div class="mcard-val c-accent" style="font-size:18px;">{{ m.min_response_time_ms }} / {{ m.max_response_time_ms }}</div>
+      <div class="mcard-sub">milliseconds</div>
+    </div>
+
+    <div class="mcard {% if m.total_failures == 0 %}healthy{% elif m.total_failures < 5 %}degraded{% else %}down{% endif %}">
+      <div class="mcard-label">Total Failures</div>
+      <div class="mcard-val {% if m.total_failures == 0 %}c-healthy{% elif m.total_failures < 5 %}c-degraded{% else %}c-down{% endif %}">
+        {{ m.total_failures }}
+      </div>
+      <div class="mcard-sub">in the last 24h</div>
+    </div>
+
+    <div class="mcard">
+      <div class="mcard-label">Degraded Checks</div>
+      <div class="mcard-val c-degraded">{{ m.degraded_checks }}</div>
+      <div class="mcard-sub">slow but alive</div>
+    </div>
+
+  </div>
+
+  <!-- SLA summary -->
+  <div class="section-title">SLA Contract</div>
+  <div class="sla-info" style="margin-bottom:24px;">
+    <div class="sla-row-item"><span class="sla-key">Response Time SLA</span><span>≤ {{ service.sla_threshold_ms }}ms</span></div>
+    <div class="sla-row-item"><span class="sla-key">Last Successful Check</span><span>{{ m.last_success or '—' }}</span></div>
+    <div class="sla-row-item"><span class="sla-key">Last Failure</span><span style="color:{% if m.last_failure %}var(--down){% else %}var(--healthy){% endif %}">{{ m.last_failure or 'No failures recorded' }}</span></div>
+    <div class="sla-row-item"><span class="sla-key">Monitoring Window</span><span>{{ m.window_hours }} hours</span></div>
+  </div>
+
+  <!-- Recent log table -->
+  <div class="section-title">Recent Check Logs (last {{ logs|length }})</div>
+  <div class="log-table-wrap">
+    {% if logs %}
+    <table>
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Classification</th>
+          <th>Response Time</th>
+          <th>Status Code</th>
+          <th>Error</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td>{{ log.timestamp }}</td>
+          <td>
+            <span class="dot {{ log.classification }}"></span>
+            {{ log.classification }}
+          </td>
+          <td style="color:{% if log.response_time_ms <= service.sla_threshold_ms %}var(--healthy){% elif log.response_time_ms <= service.sla_threshold_ms * 1.5 %}var(--degraded){% else %}var(--down){% endif %}">
+            {{ "%.1f"|format(log.response_time_ms) }}ms
+          </td>
+          <td>{{ log.status_code or '—' }}</td>
+          <td style="color:var(--muted)">{{ log.error_message or '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div style="padding:32px; text-align:center; color:var(--muted);">No checks recorded yet</div>
+    {% endif %}
+  </div>
+
+</main>
+</body>
+</html>

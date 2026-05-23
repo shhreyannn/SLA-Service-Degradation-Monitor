@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SRE Monitor — Service Reliability Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #080b12;
+      --surface:    #0e1320;
+      --surface2:   #141926;
+      --border:     #1f2740;
+      --accent:     #3b82f6;
+      --healthy:    #22c55e;
+      --degraded:   #f59e0b;
+      --down:       #ef4444;
+      --text:       #e2e8f0;
+      --muted:      #64748b;
+      --mono:       'Courier New', monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .logo { display: flex; align-items: center; gap: 10px; }
+    .logo-icon {
+      width: 32px; height: 32px;
+      background: var(--accent);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px;
+    }
+    .logo-text { font-size: 15px; font-weight: 700; letter-spacing: .3px; }
+    .logo-sub  { font-size: 10px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+
+    .header-right { display: flex; align-items: center; gap: 16px; }
+    .last-updated { font-size: 11px; color: var(--muted); }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: opacity .15s;
+    }
+    .btn:hover { opacity: .8; }
+    .btn-sm { padding: 5px 11px; font-size: 11px; }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-danger { background: #7f1d1d; color: #fca5a5; }
+
+    /* ── Layout ──────────────────────────────────────────────────────── */
+    main { padding: 24px 28px; max-width: 1400px; margin: 0 auto; }
+
+    /* ── System health bar ───────────────────────────────────────────── */
+    .system-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+
+    .system-status { display: flex; align-items: center; gap: 12px; }
+    .pulse-ring {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      position: relative;
+    }
+    .pulse-ring::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      opacity: .4;
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{transform:scale(1);opacity:.4} 50%{transform:scale(1.3);opacity:.1} }
+
+    .pulse-healthy  { background: var(--healthy); color: var(--healthy); }
+    .pulse-degraded { background: var(--degraded); color: var(--degraded); }
+    .pulse-down     { background: var(--down); color: var(--down); }
+
+    .system-label { font-size: 14px; font-weight: 600; }
+    .system-sub   { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .system-stats { display: flex; gap: 32px; }
+    .sstat { text-align: center; }
+    .sstat-val { font-size: 20px; font-weight: 700; }
+    .sstat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+    .c-healthy  { color: var(--healthy); }
+    .c-degraded { color: var(--degraded); }
+    .c-down     { color: var(--down); }
+    .c-accent   { color: var(--accent); }
+
+    /* ── Section header ──────────────────────────────────────────────── */
+    .section-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--muted);
+    }
+
+    /* ── Add service form ────────────────────────────────────────────── */
+    .add-form {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 22px;
+      margin-bottom: 22px;
+      display: none;
+    }
+    .add-form.open { display: block; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 2fr 140px auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .form-error { color: var(--down); font-size: 11px; margin-top: 8px; display: none; }
+
+    /* ── Service cards ───────────────────────────────────────────────── */
+    .services-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .service-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      transition: border-color .2s;
+    }
+    .service-card:hover { border-color: #2d3a5c; }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-name-row { display: flex; align-items: center; gap: 10px; }
+    .status-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .status-dot.HEALTHY  { background: var(--healthy); box-shadow: 0 0 6px var(--healthy); }
+    .status-dot.DEGRADED { background: var(--degraded); box-shadow: 0 0 6px var(--degraded); }
+    .status-dot.DOWN     { background: var(--down); box-shadow: 0 0 6px var(--down); }
+    .status-dot.UNKNOWN  { background: var(--muted); }
+
+    .card-name { font-size: 14px; font-weight: 600; }
+    .card-url  { font-size: 10px; color: var(--muted); font-family: var(--mono); margin-top: 1px; }
+
+    .card-actions { display: flex; gap: 6px; }
+
+    .badge-status {
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .6px;
+    }
+    .badge-HEALTHY  { background: #052e16; color: var(--healthy); }
+    .badge-DEGRADED { background: #451a03; color: var(--degraded); }
+    .badge-DOWN     { background: #450a0a; color: var(--down); }
+    .badge-UNKNOWN  { background: var(--surface2); color: var(--muted); }
+
+    .card-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 12px 16px;
+      gap: 8px;
+    }
+
+    .metric-cell { text-align: center; }
+    .metric-val  { font-size: 16px; font-weight: 700; }
+    .metric-lbl  { font-size: 9px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); margin-top: 2px; }
+
+    .card-footer {
+      padding: 8px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* ── SLA bar ──────────────────────────────────────────────────────── */
+    .sla-row { padding: 0 16px 12px; }
+    .sla-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .sla-bar-bg {
+      height: 5px;
+      background: var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .sla-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width .4s ease;
+    }
+
+    /* ── Check log history ───────────────────────────────────────────── */
+    .history-dots {
+      padding: 0 16px 12px;
+      display: flex;
+      gap: 3px;
+      align-items: center;
+    }
+    .hdot {
+      width: 8px; height: 20px;
+      border-radius: 2px;
+      flex-shrink: 0;
+      cursor: default;
+      position: relative;
+    }
+    .hdot.HEALTHY  { background: var(--healthy); opacity: .7; }
+    .hdot.DEGRADED { background: var(--degraded); opacity: .8; }
+    .hdot.DOWN     { background: var(--down); }
+    .hdot.UNKNOWN  { background: var(--border); }
+
+    .history-label {
+      padding: 0 16px 4px;
+      font-size: 9px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .7px;
+    }
+
+    /* ── Empty state ─────────────────────────────────────────────────── */
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+    .empty-icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-title { font-size: 15px; color: var(--text); font-weight: 600; margin-bottom: 6px; }
+    .empty-sub { font-size: 12px; max-width: 320px; margin: 0 auto 20px; }
+
+    /* ── Toast ───────────────────────────────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 18px;
+      font-size: 13px;
+      display: none;
+      z-index: 100;
+      box-shadow: 0 8px 30px rgba(0,0,0,.5);
+    }
+    #toast.show { display: block; animation: slideIn .2s ease; }
+    @keyframes slideIn { from{transform:translateY(10px);opacity:0} to{transform:translateY(0);opacity:1} }
+
+    /* ── Responsive ──────────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .form-grid { grid-template-columns: 1fr; }
+      .system-stats { gap: 16px; }
+      .card-metrics { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📡</div>
+    <div>
+      <div class="logo-text">SRE Monitor</div>
+      <div class="logo-sub">Service Reliability Platform</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="last-updated">Updated: <strong id="lastUpdated">{{ now }}</strong></span>
+    <button class="btn btn-ghost btn-sm" onclick="location.reload()">↻ Refresh</button>
+    <button class="btn btn-sm" onclick="toggleAddForm()">+ Add Service</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── System health bar ──────────────────────────────────────────────── -->
+  {% set total = services|length %}
+  {% set n_healthy  = services|selectattr('classification','equalto','HEALTHY')|list|length %}
+  {% set n_degraded = services|selectattr('classification','equalto','DEGRADED')|list|length %}
+  {% set n_down     = services|selectattr('classification','equalto','DOWN')|list|length %}
+  {% set n_unknown  = total - n_healthy - n_degraded - n_down %}
+
+  {% if total == 0 or n_unknown == total %}
+    {% set system_class = 'pulse-degraded' %}
+    {% set system_label = 'Awaiting first check…' %}
+    {% set system_sub   = 'Add a service to begin monitoring' %}
+  {% elif n_down > 0 %}
+    {% set system_class = 'pulse-down' %}
+    {% set system_label = 'System Incident' %}
+    {% set system_sub   = n_down ~ ' service(s) unreachable' %}
+  {% elif n_degraded > 0 %}
+    {% set system_class = 'pulse-degraded' %}
+    {% set system_label = 'Performance Degradation' %}
+    {% set system_sub   = n_degraded ~ ' service(s) exceeding SLA' %}
+  {% else %}
+    {% set system_class = 'pulse-healthy' %}
+    {% set system_label = 'All Systems Operational' %}
+    {% set system_sub   = 'All ' ~ total ~ ' services within SLA' %}
+  {% endif %}
+
+  <div class="system-bar">
+    <div class="system-status">
+      <div class="pulse-ring {{ system_class }}"></div>
+      <div>
+        <div class="system-label">{{ system_label }}</div>
+        <div class="system-sub">{{ system_sub }}</div>
+      </div>
+    </div>
+    <div class="system-stats">
+      <div class="sstat">
+        <div class="sstat-val c-healthy">{{ n_healthy }}</div>
+        <div class="sstat-label">Healthy</div>
+      </div>
+      <div class="sstat">
+        <div class="sstat-val c-degraded">{{ n_degraded }}</div>
+        <div class="sstat-label">Degraded</div>
+      </div>
+      <div class="sstat">
+        <div class="sstat-val c-down">{{ n_down }}</div>
+        <div class="sstat-label">Down</div>
+      </div>
+      <div class="sstat">
+        <div class="sstat-val c-accent">{{ total }}</div>
+        <div class="sstat-label">Total</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Add service form ───────────────────────────────────────────────── -->
+  <div id="addForm" class="add-form">
+    <div class="section-row" style="margin-bottom:14px;">
+      <span class="section-title">Add Service Endpoint</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Service Name</label>
+        <input id="fName" type="text" placeholder="payment-api" />
+      </div>
+      <div class="field">
+        <label>URL</label>
+        <input id="fUrl" type="url" placeholder="https://api.example.com/health" />
+      </div>
+      <div class="field">
+        <label>SLA Threshold (ms)</label>
+        <input id="fSla" type="number" value="1000" min="50" max="30000" />
+      </div>
+      <div class="field">
+        <label>&nbsp;</label>
+        <button class="btn" onclick="addService()">Add & Monitor</button>
+      </div>
+    </div>
+    <div id="formError" class="form-error"></div>
+  </div>
+
+  <!-- ── Services grid ─────────────────────────────────────────────────── -->
+  <div class="section-row">
+    <span class="section-title">Monitored Services ({{ total }})</span>
+  </div>
+
+  {% if services %}
+  <div class="services-grid">
+    {% for svc in services %}
+    {% set cls = svc.classification or 'UNKNOWN' %}
+    {% set metrics = svc.metrics %}
+    <div class="service-card">
+
+      <div class="card-top">
+        <div>
+          <div class="card-name-row">
+            <div class="status-dot {{ cls }}"></div>
+            <span class="card-name">{{ svc.name }}</span>
+            <span class="badge-status badge-{{ cls }}">{{ cls }}</span>
+          </div>
+          <div class="card-url">{{ svc.url }}</div>
+        </div>
+        <div class="card-actions">
+          <a href="/metrics/{{ svc.id }}" class="btn btn-ghost btn-sm">Metrics</a>
+          <button class="btn btn-danger btn-sm" onclick="deleteService({{ svc.id }}, '{{ svc.name }}')">✕</button>
+        </div>
+      </div>
+
+      <!-- KPI metrics row -->
+      <div class="card-metrics">
+        <div class="metric-cell">
+          <div class="metric-val {% if metrics.uptime_pct is not none %}{% if metrics.uptime_pct >= 99 %}c-healthy{% elif metrics.uptime_pct >= 95 %}c-degraded{% else %}c-down{% endif %}{% else %}c-accent{% endif %}">
+            {% if metrics.uptime_pct is not none %}{{ "%.2f"|format(metrics.uptime_pct) }}%{% else %}—{% endif %}
+          </div>
+          <div class="metric-lbl">Uptime</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val {% if svc.response_time_ms is not none %}{% if svc.response_time_ms <= svc.sla_threshold_ms %}c-healthy{% elif svc.response_time_ms <= svc.sla_threshold_ms * 1.5 %}c-degraded{% else %}c-down{% endif %}{% endif %}">
+            {% if svc.response_time_ms is not none %}{{ svc.response_time_ms|round|int }}ms{% else %}—{% endif %}
+          </div>
+          <div class="metric-lbl">Last RT</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val {% if metrics.sla_compliance_pct is not none %}{% if metrics.sla_compliance_pct >= 99 %}c-healthy{% elif metrics.sla_compliance_pct >= 90 %}c-degraded{% else %}c-down{% endif %}{% else %}c-accent{% endif %}">
+            {% if metrics.sla_compliance_pct is not none %}{{ "%.1f"|format(metrics.sla_compliance_pct) }}%{% else %}—{% endif %}
+          </div>
+          <div class="metric-lbl">SLA (24h)</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val {% if metrics.total_failures == 0 %}c-healthy{% elif metrics.total_failures < 5 %}c-degraded{% else %}c-down{% endif %}">
+            {{ metrics.total_failures or 0 }}
+          </div>
+          <div class="metric-lbl">Failures</div>
+        </div>
+      </div>
+
+      <!-- SLA compliance bar -->
+      <div class="sla-row">
+        <div class="sla-header">
+          <span>SLA Compliance (24h)</span>
+          <span>Threshold: {{ svc.sla_threshold_ms }}ms</span>
+        </div>
+        <div class="sla-bar-bg">
+          {% set pct = metrics.sla_compliance_pct or 0 %}
+          <div class="sla-bar-fill" style="
+            width: {{ pct }}%;
+            background: {% if pct >= 99 %}var(--healthy){% elif pct >= 90 %}var(--degraded){% else %}var(--down){% endif %};
+          "></div>
+        </div>
+      </div>
+
+      <!-- Check history dots -->
+      <div class="history-label">Recent checks →</div>
+      <div class="history-dots">
+        {% if svc.history %}
+          {% for h in svc.history %}
+          <div class="hdot {{ h }}" title="{{ h }}"></div>
+          {% endfor %}
+        {% else %}
+          {% for _ in range(20) %}
+          <div class="hdot UNKNOWN"></div>
+          {% endfor %}
+        {% endif %}
+      </div>
+
+      <div class="card-footer">
+        <span>Last check: {{ svc.timestamp or 'Pending first check…' }}</span>
+        <span>{{ metrics.total_checks or 0 }} checks</span>
+      </div>
+
+    </div>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">📡</div>
+    <div class="empty-title">No services being monitored</div>
+    <div class="empty-sub">Add your first service endpoint to start tracking uptime, latency, and SLA compliance.</div>
+    <button class="btn" onclick="toggleAddForm()">+ Add Your First Service</button>
+  </div>
+  {% endif %}
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+  function toggleAddForm() {
+    document.getElementById('addForm').classList.toggle('open');
+  }
+
+  function showToast(msg, isError = false) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.borderColor = isError ? 'var(--down)' : 'var(--healthy)';
+    t.style.color = isError ? 'var(--down)' : 'var(--healthy)';
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3500);
+  }
+
+  async function addService() {
+    const name = document.getElementById('fName').value.trim();
+    const url  = document.getElementById('fUrl').value.trim();
+    const sla  = parseInt(document.getElementById('fSla').value);
+    const err  = document.getElementById('formError');
+    err.style.display = 'none';
+
+    if (!name || !url) {
+      err.textContent = 'Name and URL are required.';
+      err.style.display = 'block';
+      return;
+    }
+
+    try {
+      const res = await fetch('/services', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, url, sla_threshold_ms: sla || 1000 })
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.detail || 'Failed to add service');
+      }
+      showToast(`✅ ${name} added — first check in ~30s`);
+      setTimeout(() => location.reload(), 1200);
+    } catch(e) {
+      err.textContent = e.message;
+      err.style.display = 'block';
+    }
+  }
+
+  async function deleteService(id, name) {
+    if (!confirm(`Remove "${name}" from monitoring?\n\nHistorical data will be preserved.`)) return;
+    try {
+      const res = await fetch(`/services/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      showToast(`🗑 ${name} removed`);
+      setTimeout(() => location.reload(), 1000);
+    } catch(e) {
+      showToast('Failed to remove service', true);
+    }
+  }
+
+  // Auto-refresh every 30 seconds
+  setTimeout(() => location.reload(), 30000);
+</script>
+
+</body>
+</html>
